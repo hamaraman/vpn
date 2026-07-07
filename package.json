@@ -8,8 +8,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview",
-    "electron:dev": "concurrently -k \"npm run dev\" \"cross-env NODE_ENV=development electron .\""
+    "preview": "npm run build && wrangler dev",
+    "electron:dev": "concurrently -k \"npm run dev\" \"cross-env NODE_ENV=development electron .\"",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@capacitor/core": "^8.4.1",
@@ -20,6 +21,7 @@
   "devDependencies": {
     "@capacitor/android": "^8.4.1",
     "@capacitor/cli": "^8.4.1",
+    "@cloudflare/vite-plugin": "^1.43.0",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
@@ -29,7 +31,8 @@
     "electron": "^43.0.0",
     "oxlint": "^1.71.0",
     "typescript": "~6.0.2",
-    "vite": "^8.1.1"
+    "vite": "^8.1.1",
+    "wrangler": "^4.107.0"
   },
   "build": {
     "appId": "com.antigravity.vpnclient",
