@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const { spawn, exec } = require('child_process');
 
 let mainWindow;
 let isConnected = false;
@@ -10,7 +10,7 @@ let trafficTimer = null;
 let downloadSpeed = 0;
 let uploadSpeed = 0;
 
-// VPN Engine Process reference
+// VPN Engine Process reference (Xray)
 let vpnProcess = null;
 
 function createWindow() {
@@ -44,17 +44,40 @@ function createWindow() {
   });
 }
 
+function enableWindowsProxy() {
+  if (process.platform === 'win32') {
+    exec('reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyEnable /t REG_DWORD /d 1 /f', (err) => {
+      if (err) console.error('Failed to enable registry proxy', err);
+    });
+    exec('reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyServer /t REG_SZ /d "127.0.0.1:10809" /f', (err) => {
+      if (err) console.error('Failed to set registry proxy server', err);
+    });
+    sendLog('Windows 시스템 웹 프록시 활성화 완료 (127.0.0.1:10809)', 'success');
+  }
+}
+
+function disableWindowsProxy() {
+  if (process.platform === 'win32') {
+    exec('reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyEnable /t REG_DWORD /d 0 /f', (err) => {
+      if (err) console.error('Failed to disable registry proxy', err);
+    });
+    sendLog('Windows 시스템 웹 프록시 비활성화 완료', 'warning');
+  }
+}
+
 function cleanupVpn() {
+  disableWindowsProxy();
+
   if (trafficTimer) {
     clearInterval(trafficTimer);
     trafficTimer = null;
   }
   
   if (vpnProcess) {
-    sendLog('VPN 연결 엔진 프로세스 종료 중...', 'warning');
+    sendLog('VPN 연결 엔진(Xray) 프로세스 종료 중...', 'warning');
     try {
       if (process.platform === 'win32') {
-        // Force kill tree on Windows to ensure openvpn.exe child drops
+        // Force kill tree on Windows to ensure xray.exe child drops
         spawn('taskkill', ['/pid', vpnProcess.pid, '/f', '/t']);
       } else {
         vpnProcess.kill();
@@ -80,42 +103,42 @@ function sendLog(message, level = 'info') {
 // Locate appropriate executable command (Real vs Shim)
 function getVpnCommand() {
   // Real binary paths
-  const devExe = path.join(__dirname, '../resources/bin/openvpn.exe');
-  const prodExe = path.join(process.resourcesPath, 'resources/bin/openvpn.exe');
+  const devExe = path.join(__dirname, '../resources/bin/xray.exe');
+  const prodExe = path.join(process.resourcesPath, 'resources/bin/xray.exe');
   
   // Shim scripts
-  const devBat = path.join(__dirname, '../resources/bin/openvpn_shim.bat');
-  const prodBat = path.join(process.resourcesPath, 'resources/bin/openvpn_shim.bat');
+  const devBat = path.join(__dirname, '../resources/bin/xray_shim.bat');
+  const prodBat = path.join(process.resourcesPath, 'resources/bin/xray_shim.bat');
 
   if (fs.existsSync(prodExe)) {
-    sendLog(`패키징된 OpenVPN 바이너리를 찾았습니다: ${prodExe}`, 'success');
+    sendLog(`패키징된 Xray 코어 바이너리를 찾았습니다: ${prodExe}`, 'success');
     return { cmd: prodExe, args: [], isBat: false };
   } else if (fs.existsSync(devExe)) {
-    sendLog(`로컬 OpenVPN 바이너리를 찾았습니다: ${devExe}`, 'success');
+    sendLog(`로컬 Xray 코어 바이너리를 찾았습니다: ${devExe}`, 'success');
     return { cmd: devExe, args: [], isBat: false };
   } 
   
   // Fallback to simulation batch script
   const activeBat = fs.existsSync(prodBat) ? prodBat : devBat;
-  sendLog(`[경고] openvpn.exe를 찾지 못했습니다. 시뮬레이션 엔진 쉼(Shim)으로 대체합니다: ${activeBat}`, 'warning');
+  sendLog(`[경고] xray.exe를 찾지 못했습니다. 시뮬레이션 Xray 코어 쉼(Shim)으로 대체합니다: ${activeBat}`, 'warning');
   return { cmd: 'cmd.exe', args: ['/c', activeBat], isBat: true };
 }
 
 // Fetch template config path
 function getConfigPath() {
-  const devConfig = path.join(__dirname, '../resources/config/template.ovpn');
-  const prodConfig = path.join(process.resourcesPath, 'resources/config/template.ovpn');
+  const devConfig = path.join(__dirname, '../resources/config/xray_config.json');
+  const prodConfig = path.join(process.resourcesPath, 'resources/config/xray_config.json');
   return fs.existsSync(prodConfig) ? prodConfig : devConfig;
 }
 
 // IPC Handlers
 ipcMain.handle('vpn:get-servers', async () => {
   return [
-    { id: 'kr-seoul', name: '대한민국 (서울)', ip: '210.12.45.89', ping: 8, flag: '🇰🇷', load: 45 },
-    { id: 'us-la', name: '미국 (로스앤젤레스)', ip: '198.51.100.12', ping: 120, flag: '🇺🇸', load: 60 },
-    { id: 'jp-tokyo', name: '일본 (도쿄)', ip: '203.0.113.50', ping: 32, flag: '🇯🇵', load: 30 },
-    { id: 'de-frankfurt', name: '독일 (프랑크푸르트)', ip: '192.0.2.75', ping: 240, flag: '🇩🇪', load: 75 },
-    { id: 'sg-singapore', name: '싱가포르', ip: '198.51.100.99', ping: 78, flag: '🇸🇬', load: 15 }
+    { id: 'kr-seoul', name: '대한민국 (서울)', ip: 'vpn.wpslvj560.workers.dev', ping: 12, flag: '🇰🇷', load: 10 },
+    { id: 'us-la', name: '미국 (로스앤젤레스)', ip: 'vpn.wpslvj560.workers.dev', ping: 130, flag: '🇺🇸', load: 15 },
+    { id: 'jp-tokyo', name: '일본 (도쿄)', ip: 'vpn.wpslvj560.workers.dev', ping: 38, flag: '🇯🇵', load: 8 },
+    { id: 'de-frankfurt', name: '독일 (프랑크푸르트)', ip: 'vpn.wpslvj560.workers.dev', ping: 250, flag: '🇩🇪', load: 20 },
+    { id: 'sg-singapore', name: '싱가포르', ip: 'vpn.wpslvj560.workers.dev', ping: 80, flag: '🇸🇬', load: 5 }
   ];
 });
 
@@ -140,14 +163,14 @@ ipcMain.handle('vpn:connect', async (event, server) => {
       const execArgs = [...vpnCmd.args];
       
       if (!vpnCmd.isBat) {
-        execArgs.push('--config');
+        execArgs.push('-c');
         execArgs.push(configPath);
-        sendLog(`엔진 실행 중: "${execCmd} --config ${configPath}"`, 'info');
+        sendLog(`엔진 실행 중: "${execCmd} -c ${configPath}"`, 'info');
       } else {
         sendLog(`시뮬레이션 엔진 실행 중: "${execCmd} ${execArgs.join(' ')}"`, 'info');
       }
 
-      // Spawn OpenVPN process
+      // Spawn Xray process
       vpnProcess = spawn(execCmd, execArgs, {
         cwd: path.dirname(configPath),
         env: process.env
@@ -164,8 +187,11 @@ ipcMain.handle('vpn:connect', async (event, server) => {
             // Detect initialization success
             if (trimmed.includes('Initialization Sequence Completed')) {
               isConnected = true;
-              sendLog('VPN 터널이 성공적으로 수립되었습니다! 모든 네트워크 트래픽 라우팅 중...', 'success');
+              sendLog('VLESS WebSocket 터널 수립 성공! 시스템 웹 프록시를 연동합니다...', 'success');
               
+              // Enable registry system proxy
+              enableWindowsProxy();
+
               if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.send('vpn:status-changed', { connected: true, server: currentServer });
               }
